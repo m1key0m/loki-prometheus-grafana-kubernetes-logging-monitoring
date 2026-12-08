@@ -1,15 +1,22 @@
 # Loki Logs and Prometheus Metrics
 
-This repo contains all the code needed to follow along with our **[YouTube Tutorial](https://youtu.be/0POI5E7Uzjo)** or **[Written Article](https://rslim087a.github.io/rayanslim/lesson.html?course=loki-prometheus-grafana-course&lesson=introduction)**.
+Loki for logs and Prometheus/Grafana for metrics on Kubernetes. Loki collects logs, Prometheus scrapes metrics, and Grafana visualizes both — with Loki wired in as a Grafana data source. This repo contains all the code needed to follow along with the [YouTube Tutorial](https://youtu.be/0POI5E7Uzjo) or [Written Article](https://rslim087a.github.io/rayanslim/lesson.html?course=loki-prometheus-grafana-course&lesson=introduction).
+
+## What's in this repo
+
+| Path | Contents |
+| --- | --- |
+| `loki/loki-values.yaml` | Custom values for the Loki chart: SingleBinary mode, 1 replica, auth disabled, filesystem storage, replication factor 1 |
+| `prometheus/prometheus-values.yaml` | Custom values for kube-prometheus-stack: adds Loki as a Grafana data source (with the `X-Scope-OrgID: fake` header Loki expects), plus commented-out production options |
+| `grafana/grafana-dashboard.json` | Grafana dashboard (Prometheus data source), including a "Request Rate by Method" panel |
+| `test/fake-metrics-logs.yaml` | Test rig: a fake log generator (flog, 10 JSON lines/sec), Promtail shipping the logs to Loki with JSON parsing, and a metrics exporter with a ServiceMonitor for Prometheus to scrape |
 
 ## Prerequisites
 
 To follow along with this tutorial, you'll need:
 
-- kubectl installed and configured ([https://youtu.be/IBkU4dghY0Y](https://youtu.be/IBkU4dghY0Y))
-- Helm installed: [https://rslim087a.github.io/rayanslim/lesson.html?course=prometheus-grafana-monitoring-course&lesson=helm-installation](https://rslim087a.github.io/rayanslim/lesson.html?course=prometheus-grafana-monitoring-course&lesson=helm-installation)
-
-**Become a Cloud and DevOps Engineer:** [https://rslim087a.github.io/rayanslim](https://rslim087a.github.io/rayanslim)
+- kubectl installed and configured
+- Helm installed
 
 ## Handy URLs
 
@@ -20,26 +27,11 @@ To follow along with this tutorial, you'll need:
 
 ## Installing Loki
 
-Installing loki if custom-values.yaml file isn't present 
-
-***Some parameters may be missing; best to refer to the video tutorial for complete setup instructions).***
-
 ```bash
 helm install loki grafana/loki --version 6.29.0 --namespace monitoring \
-  --set deploymentMode=SingleBinary \
-  --set loki.auth_enabled=false \
-  --set singleBinary.replicas=1 \
-  --set write.replicas=0 \
-  --set read.replicas=0 \
-  --set backend.replicas=0 \
-  --set loki.commonConfig.replication_factor=1 \
-  --set loki.storage.type=filesystem \
-  --set loki.storage.filesystem.directory=/var/loki/chunks \
-  --set loki.useTestSchema=true \
-  --set chunksCache.enabled=false \
-  --set resultsCache.enabled=false \
-  --set test.enabled=false
+  -f loki/loki-values.yaml
 ```
+
 ### Testing Loki
 
 port-forward
@@ -63,17 +55,12 @@ curl -H "X-Scope-OrgID: fake" "http://localhost:3100/loki/api/v1/query_range" --
 
 ## Installing kube-prometheus-stack
 
-Installing kube-prometheus-stack if custom-values.yaml file isn't present. This adds loki as an additional data source.
-
-***Some parameters may be missing; best to refer to the video tutorial for complete setup instructions).***
+This adds Loki as an additional data source in Grafana.
 
 ```bash
 helm install prometheus prometheus-community/kube-prometheus-stack --version 45.7.1 \
   --namespace monitoring \
-  --set "grafana.additionalDataSources[0].name=Loki" \
-  --set "grafana.additionalDataSources[0].type=loki" \
-  --set "grafana.additionalDataSources[0].url=http://loki-gateway.monitoring.svc.cluster.local" \
-  --set "grafana.additionalDataSources[0].access=proxy"
+  -f prometheus/prometheus-values.yaml
 ```
 
 ### Testing Prometheus
@@ -98,6 +85,12 @@ port-forward
 kubectl port-forward -n monitoring svc/grafana 3000:80
 ```
 
-## Become a Cloud and DevOps Engineer
+## Generating test data
 
-Learn every tool that matters: [https://rslim087a.github.io/rayanslim](https://rslim087a.github.io/rayanslim)
+Deploy the test rig to produce logs and metrics to look at:
+
+```bash
+kubectl apply -f test/fake-metrics-logs.yaml
+```
+
+It creates a log generator writing JSON logs to a shared volume, Promtail shipping those logs to Loki (parsing `http_method` and `http_status` into labels), and a metrics exporter scraped by Prometheus every 15s. Then import `grafana/grafana-dashboard.json` into Grafana to see the request rate by method.
